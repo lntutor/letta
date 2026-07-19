@@ -30,6 +30,14 @@ def _convert_to_structured_output_helper(property: dict) -> dict:
                 if opt_type in ["object", "array"]:
                     has_complex = True
                     break
+                # A primitive option carrying value constraints (e.g. the `enum` of
+                # an Optional[Literal[...]]/Optional[Enum] field lives on the
+                # non-null option) must not be flattened into a bare type array, or
+                # the constraint would be silently dropped. Defer to the
+                # anyOf-preserving branch instead.
+                if any(k in option for k in ("enum", "format", "pattern", "minLength", "maxLength", "minimum", "maximum")):
+                    has_complex = True
+                    break
                 types.append(opt_type)
             elif "$ref" in option:
                 # Has unresolved $ref, treat as complex

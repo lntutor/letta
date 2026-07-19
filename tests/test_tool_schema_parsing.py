@@ -925,3 +925,53 @@ def test_enable_strict_mode_does_not_mutate_original():
     # Result should be different
     assert result["strict"] is True
     assert len(result["parameters"]["required"]) == 1
+
+
+def test_optional_literal_preserves_enum_in_structured_output():
+    """A nullable enum/literal field must keep its allowed-values constraint.
+
+    Optional[Literal[...]] / Optional[Enum] produce an anyOf of an enum-string
+    plus null; flattening that to a bare type array silently drops the enum, so
+    the model would no longer be constrained to the valid values.
+    """
+
+    def _collect_enum(node):
+        if "enum" in node:
+            return set(node["enum"])
+        acc = set()
+        for opt in node.get("anyOf", []):
+            acc |= _collect_enum(opt)
+        return acc
+
+    schema = {
+        "name": "pick_color",
+        "description": "Pick a color",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "color": {
+                    "anyOf": [{"enum": ["red", "green", "blue"], "type": "string"}, {"type": "null"}],
+                    "default": None,
+                    "description": "chosen color",
+                },
+            },
+            "required": [],
+        },
+    }
+
+    out = convert_to_structured_output(schema)
+    color = out["parameters"]["properties"]["color"]
+    assert _collect_enum(color) == {"red", "green", "blue"}, f"enum constraint dropped: {color}"
+
+    # A constraint-free nullable primitive still flattens to a type array.
+    schema2 = {
+        "name": "note",
+        "description": "note",
+        "parameters": {
+            "type": "object",
+            "properties": {"note": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None}},
+            "required": [],
+        },
+    }
+    out2 = convert_to_structured_output(schema2)
+    assert out2["parameters"]["properties"]["note"]["type"] == ["string", "null"]
